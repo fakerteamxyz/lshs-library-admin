@@ -1,179 +1,167 @@
-# Backend Structure Document
+# Backend Structure Document for lshs-library-admin
 
-This document outlines the backend architecture, hosting, and infrastructure for the **codeguide-starter** project. It uses plain language so anyone can understand how the backend is set up and how it supports the application.
+This document outlines the backend setup for the lshs-library-admin project. It describes the architecture, database design, APIs, hosting environment, infrastructure components, security measures, monitoring practices, and maintenance strategy. All explanations use everyday language to ensure clarity.
 
 ## 1. Backend Architecture
 
-- **Framework and Design Pattern**
-  - We use **Next.js API Routes** to handle all server-side logic. These routes live alongside the frontend code in the same repository, making development and deployment simpler.
-  - The backend follows a **layered pattern**:
-    1. **API Layer**: Receives requests (login, registration, data fetch).  
-    2. **Service Layer**: Contains the core business logic (user validation, password hashing).  
-    3. **Data Access Layer**: Talks to the database via a simple ORM (e.g., Prisma or TypeORM).
+### Overall Design
+- The backend is built into the Next.js application using **API Routes**. This means server-side code lives alongside the frontend, handling requests like a mini server.
+- Written in **TypeScript** on **Node.js**, ensuring type safety and a unified codebase.
+- Uses a **feature-based** folder structure under `/app/api`, grouping related routes (e.g., `auth`, `books`, `loans`).
 
-- **Scalability**
-  - Stateless API routes can scale horizontally—new instances can spin up on demand.  
-  - We can add caching or a message queue (e.g., Redis or RabbitMQ) without changing the core code.
+### Design Patterns and Frameworks
+- **Serverless Functions**: Each API route deploys as a function, scaling automatically with load.
+- **Model-View-Controller (MVC)** (informal):
+  - **Models**: Defined via an ORM (Prisma) to interact with the database.
+  - **Controllers**: API route handlers process requests and call model methods.
+  - **Views**: Frontend pages request data via these APIs.
 
-- **Maintainability**
-  - Code for each feature is grouped by route (authentication, dashboard).  
-  - A service layer separates complex logic from request handling.
-
-- **Performance**
-  - Lightweight Node.js handlers keep response times low.  
-  - Future use of database connection pooling and Redis for caching repeated queries.
+### Scalability, Maintainability, and Performance
+- **Scalability**: Serverless functions auto-scale, and the database is hosted on a managed cloud service that can grow with demand.
+- **Maintainability**: Clear separation of concerns—authentication, data management, and business logic are organized in their own directories.
+- **Performance**: Built-in Next.js caching and edge delivery for static assets, plus optional use of an in-memory cache (Redis) for frequent queries.
 
 ## 2. Database Management
 
-- **Database Choice**
-  - We recommend **PostgreSQL** for structured data and reliable transactions.  
-  - In-memory caching can be added later with **Redis** for session tokens or frequently read data.
+### Technologies Used
+- Relational database (SQL): **PostgreSQL**
+- ORM/Query Builder: **Prisma** (TypeScript-friendly, auto-generated types)
 
-- **Data Storage and Access**
-  - Use an ORM like **Prisma** or **TypeORM** to map JavaScript/TypeScript objects to database tables.
-  - Connection pooling ensures efficient use of database connections under load.
-  - Migrations track schema changes over time, keeping development, staging, and production in sync.
+### Data Structure and Access
+- Data is organized into tables (Users, Books, Loans, etc.).
+- Prisma manages migrations and provides an easy-to-use API for querying and updating data.
+- Connections are pooled to improve performance under load.
 
-- **Data Practices**
-  - Passwords are never stored in plain text—they are salted and hashed with **bcrypt** before saving.
-  - All outgoing data is typed and validated to prevent malformed records.
+### Data Management Practices
+- **Migrations**: Version-controlled schema changes via Prisma Migrate.
+- **Backups**: Automated daily snapshots of the database.
+- **Connection Security**: SSL/TLS enforced between application and database.
 
 ## 3. Database Schema
 
-### Human-Readable Format
+Below is a human-readable outline of the main tables. In production, these map directly to SQL definitions.
 
-- **Users**
-  - **id**: Unique identifier  
-  - **email**: User’s email address (unique)  
-  - **password_hash**: Securely hashed password  
-  - **created_at**: Account creation timestamp
+Users Table
+- **id**: unique user identifier (UUID)
+- **email**: user’s email address (unique)
+- **password_hash**: secure hash of the user’s password
+- **role**: user role (e.g., admin, staff)
+- **created_at**: timestamp of account creation
 
-- **Sessions**
-  - **id**: Unique session record  
-  - **user_id**: Links to a user  
-  - **token**: Random string for authentication  
-  - **expires_at**: When the token stops working  
-  - **created_at**: When the session was created
+Books Table
+- **id**: unique book identifier (UUID)
+- **title**: name of the book
+- **author**: author’s name
+- **isbn**: ISBN code (unique)
+- **total_copies**: how many copies the library owns
+- **available_copies**: how many copies are currently available
+- **added_at**: timestamp when the book was added
 
-- **DashboardItems** *(optional for dynamic data)*
-  - **id**: Unique record  
-  - **title**: Item title  
-  - **content**: Item details  
-  - **created_at**: When the item was added
+Loans Table
+- **id**: unique loan identifier (UUID)
+- **user_id**: references Users.id
+- **book_id**: references Books.id
+- **loan_date**: date when the book was checked out
+- **return_date**: date when the book was returned (nullable)
+- **status**: current status (e.g., "borrowed", "returned")
 
-### SQL Schema (PostgreSQL)
+### SQL Example (PostgreSQL)
 ```sql
--- Users table
 CREATE TABLE users (
-  id SERIAL PRIMARY KEY,
+  id UUID PRIMARY KEY,
   email VARCHAR(255) UNIQUE NOT NULL,
-  password_hash VARCHAR(255) NOT NULL,
-  created_at TIMESTAMPTZ DEFAULT now()
+  password_hash TEXT NOT NULL,
+  role VARCHAR(50) NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Sessions table
-CREATE TABLE sessions (
-  id SERIAL PRIMARY KEY,
-  user_id INT REFERENCES users(id) ON DELETE CASCADE,
-  token VARCHAR(255) UNIQUE NOT NULL,
-  expires_at TIMESTAMPTZ NOT NULL,
-  created_at TIMESTAMPTZ DEFAULT now()
-);
-
--- Dashboard items table
-CREATE TABLE dashboard_items (
-  id SERIAL PRIMARY KEY,
+CREATE TABLE books (
+  id UUID PRIMARY KEY,
   title TEXT NOT NULL,
-  content TEXT,
-  created_at TIMESTAMPTZ DEFAULT now()
+  author TEXT NOT NULL,
+  isbn VARCHAR(20) UNIQUE NOT NULL,
+  total_copies INTEGER NOT NULL,
+  available_copies INTEGER NOT NULL,
+  added_at TIMESTAMPTZ DEFAULT NOW()
 );
-```  
+
+CREATE TABLE loans (
+  id UUID PRIMARY KEY,
+  user_id UUID REFERENCES users(id),
+  book_id UUID REFERENCES books(id),
+  loan_date DATE NOT NULL,
+  return_date DATE,
+  status VARCHAR(20) NOT NULL
+);
+```
 
 ## 4. API Design and Endpoints
 
-- **Approach**: We follow a **RESTful** style, grouping related endpoints under `/api` directories.
+### Design Approach
+- Follows **RESTful** principles: clear resource-based URLs, standard HTTP methods (GET, POST, PUT, DELETE).
+- All routes live under `/app/api`, matching Next.js conventions.
+- Uses **JSON** for request and response bodies.
 
-- **Key Endpoints**
-  - `POST /api/auth/register`  
-    • Accepts `{ email, password }`  
-    • Creates a new user and issues a session token  
-  - `POST /api/auth/login`  
-    • Accepts `{ email, password }`  
-    • Verifies credentials and returns a session token  
-  - `POST /api/auth/logout`  
-    • Invalidates the session token on the server  
-  - `GET /api/dashboard/data`  
-    • Requires a valid session  
-    • Returns user-specific data or dashboard items  
+### Key Endpoints
 
-- **Communication**
-  - Frontend sends JSON requests; backend replies with JSON and appropriate HTTP status codes.  
-  - Protected routes check for a valid session token (in cookies or Authorization header).
+Authentication
+- `POST /api/auth/sign-up`: create a new administrator account.
+- `POST /api/auth/sign-in`: validate credentials and issue a session token.
+- `POST /api/auth/sign-out`: revoke the current session.
+
+Books Management
+- `GET /api/books`: list all books or search by query parameters.
+- `POST /api/books`: add a new book.
+- `GET /api/books/[id]`: get details for one book.
+- `PUT /api/books/[id]`: update book information.
+- `DELETE /api/books/[id]`: remove a book from the system.
+
+Loans Management
+- `GET /api/loans`: list all loans or filter by user/book.
+- `POST /api/loans`: record a new loan (check-out).
+- `PUT /api/loans/[id]`: update loan status (e.g., mark returned).
 
 ## 5. Hosting Solutions
 
-- **Cloud Provider**:  
-  - **Vercel** (recommended) offers seamless Next.js deployments, auto-scaling, and built-in CDN.  
-  - Alternatively, **Netlify** or any Node.js-capable host will work.
+### Environment
+- **Frontend + API Routes**: Hosted on **Vercel**, leveraging its global edge network.
+- **Database**: Hosted on **AWS RDS for PostgreSQL** (managed, auto-scaling read replicas available).
 
-- **Benefits**
-  - **Reliability**: Global servers and failover across regions.  
-  - **Scalability**: Auto-scale serverless functions based on traffic.  
-  - **Cost-Effectiveness**: Pay-per-use model means low cost for small projects.
+### Benefits
+- **Reliability**: Vercel’s multi-region hosting and AWS’s SLA-backed database.
+- **Scalability**: Serverless functions auto-scale; RDS can scale vertically and horizontally.
+- **Cost-Effectiveness**: Pay-as-you-go pricing on Vercel and AWS, with free tiers for low-traffic periods.
 
 ## 6. Infrastructure Components
 
-- **Load Balancer**
-  - Provided by the hosting platform—distributes API requests across function instances.
-
-- **CDN (Content Delivery Network)**
-  - Vercel’s global edge network caches static assets (CSS, JS, images) for faster page loads.
-
-- **Caching**
-  - **Redis** (optional) for session storage or caching dashboard queries to reduce database load.
-
-- **Object Storage**
-  - For file uploads or backups, integrate with AWS S3 or similar services.
-
-- **Message Queue**
-  - In future, use **RabbitMQ** or **Kafka** for background tasks (e.g., email notifications).
+- **Load Balancer**: Managed by Vercel, distributing traffic across edge locations.
+- **Content Delivery Network (CDN)**: Vercel Edge Network caches static assets globally for fast load times.
+- **Caching Layer**: Redis instance (e.g., AWS ElastiCache or Upstash) to store session data and hot queries.
+- **Object Storage**: (Optional) AWS S3 for file uploads (e.g., book cover images).
+- **Environment Management**: Secrets and environment variables stored securely in Vercel and AWS Parameter Store.
 
 ## 7. Security Measures
 
-- **Authentication & Authorization**
-  - Passwords hashed with **bcrypt** and salted.  
-  - Session tokens stored in secure, HttpOnly cookies or Authorization headers.  
-  - Protected endpoints verify tokens before proceeding.
-
-- **Data Encryption**
-  - **HTTPS/TLS** encrypts data in transit.  
-  - Database connections use SSL to encrypt data between the app and the database.
-
-- **Input Validation**
-  - Every incoming request is validated (e.g., valid email format, password length) to prevent SQL injection or other attacks.
-
-- **Web Security Best Practices**
-  - Enable **CORS** policies to limit allowed origins.  
-  - Use **CSRF tokens** or same-site cookies to prevent cross-site requests.  
-  - Set secure headers with **Helmet** or a similar middleware.
+- **Authentication**: Passwords hashed with **bcrypt**, sessions managed via **HttpOnly cookies** or **JWTs**.
+- **Authorization**: Role-based access (admin vs. staff) enforced on every API endpoint.
+- **Encryption**: All traffic secured via HTTPS/TLS.
+- **Input Validation**: Server-side request validation using **Zod** to prevent malicious data.
+- **Rate Limiting**: Throttle authentication endpoints to prevent brute-force attacks.
+- **Environment Segregation**: Separate development, staging, and production environments with isolated databases.
+- **Secret Management**: No secrets in code; credentials stored in environment variables.
 
 ## 8. Monitoring and Maintenance
 
-- **Performance Monitoring**
-  - Integrate **Sentry** or **LogRocket** for real-time crash reporting and performance tracing.  
-  - Use Vercel’s built-in analytics to track request latencies and error rates.
-
-- **Logging**
-  - Structured logs (JSON) for all API requests and errors, shipped to a log management service like **Datadog** or **Logflare**.
-
-- **Health Checks**
-  - Define a `/health` endpoint that returns a 200 status if the service is up and the database is reachable.
-
-- **Maintenance Strategies**
-  - Automated migrations run on deploy to keep the database schema up to date.  
-  - Scheduled dependency audits and security scans (e.g., `npm audit`).
-  - Regular backups of the database (daily or weekly depending on usage).
+- **Monitoring Tools**:
+  - **Vercel Analytics**: real-time performance insights and error tracking.
+  - **Sentry**: tracks application errors and exceptions.
+  - **AWS CloudWatch**: monitors database health and resource usage.
+- **Logging**: Structured logs written to Vercel’s log system and forwarded to a central log store (e.g., Logflare).
+- **CI/CD Pipeline**:
+  - **GitHub Actions**: runs tests, linting, and deploys to staging/production on merge.
+- **Backup Strategy**: Daily automated database snapshots; retention policy of 30 days.
+- **Routine Maintenance**: Quarterly dependency audits, security patching, and performance reviews.
 
 ## 9. Conclusion and Overall Backend Summary
 
-The backend for **codeguide-starter** is built on Next.js API Routes and Node.js, paired with PostgreSQL for data and optional Redis for caching. It follows a clear layered architecture that keeps code easy to maintain and extend. With RESTful endpoints for authentication and data, secure practices like password hashing and HTTPS, and hosting on Vercel for scalability and global performance, this setup meets the project’s goals for a fast, secure, and developer-friendly foundation. Future enhancements—such as background job queues, advanced monitoring, or richer data models—can be added without disrupting the core structure.
+The lshs-library-admin backend is a modern serverless setup built into a Next.js application. It uses PostgreSQL with Prisma for reliable data storage, and Vercel’s edge network for fast, scalable hosting. API routes cover authentication, book management, and loan tracking, all secured with industry best practices (encrypted traffic, hashed passwords, role checks, and input validation). Infrastructure components like Redis caching and a managed CDN ensure responsive performance. Monitoring with Sentry, Vercel Analytics, and AWS CloudWatch, combined with an automated CI/CD pipeline, keep the system healthy and up-to-date. This architecture aligns with the project goal: a secure, maintainable, and high-performing admin interface for library management.  
